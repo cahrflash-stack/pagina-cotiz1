@@ -1,0 +1,1750 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CRM Cotizaciones</title>
+<meta name="description" content="CRM de cotizaciones de productos y mano de obra" />
+<style>
+  html, body { margin: 0; padding: 0; background: #F4F5F7; }
+  #root { min-height: 100vh; }
+  #boot-fallback { font-family: ui-sans-serif, system-ui, sans-serif; color: #67707D; padding: 40px; text-align: center; }
+  #boot-error { font-family: ui-sans-serif, system-ui, sans-serif; max-width: 640px; margin: 60px auto; padding: 24px 28px; background: #FBEAE6; border: 1px solid #f0c9c0; border-radius: 12px; color: #7a2418; white-space: pre-wrap; word-break: break-word; }
+  #boot-error h2 { margin: 0 0 10px; font-size: 16px; }
+  #boot-error code { display:block; margin-top:10px; background:#fff; padding:10px; border-radius:8px; font-size:12px; overflow:auto; }
+</style>
+<script>
+  // Catches any load/runtime failure and shows it on the page instead of a
+  // silent blank screen, so the real cause is visible without opening DevTools.
+  function showBootError(title, detail) {
+    var root = document.getElementById("root");
+    if (!root) return;
+    root.innerHTML =
+      '<div id="boot-error"><h2>' + title + '</h2>' +
+      '<div>' + (detail && detail.message ? detail.message : String(detail || "")) + '</div>' +
+      (detail && detail.stack ? '<code>' + String(detail.stack).replace(/</g,"&lt;") + '</code>' : '') +
+      '</div>';
+  }
+  window.addEventListener("error", function (e) {
+    showBootError("La página encontró un error al cargar", e.error || e.message);
+  });
+  window.addEventListener("unhandledrejection", function (e) {
+    showBootError("La página encontró un error al cargar", e.reason);
+  });
+</script>
+<script src="https://cdn.tailwindcss.com"></script>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script>
+  // If any CDN script above failed to download (blocked network, ad-blocker,
+  // offline, etc.) this shows exactly which one instead of leaving a blank page.
+  (function checkDeps() {
+    var missing = [];
+    if (typeof window.React === "undefined") missing.push("React (unpkg.com/react)");
+    if (typeof window.ReactDOM === "undefined") missing.push("ReactDOM (unpkg.com/react-dom)");
+    if (typeof window.Babel === "undefined") missing.push("Babel (unpkg.com/@babel/standalone)");
+    if (missing.length) {
+      showBootError(
+        "No se pudieron cargar algunos recursos necesarios",
+        "No cargó: " + missing.join(", ") + ". Revisa tu conexión a internet, o si un bloqueador de anuncios/extensión está bloqueando unpkg.com. Si estás abriendo el archivo con doble clic (file://), prueba subirlo a un hosting (Netlify, Vercel) en vez de abrirlo directamente."
+      );
+    }
+  })();
+</script>
+</head>
+<body>
+<div id="root"><div id="boot-fallback">Cargando…</div></div>
+<script type="text/babel" data-presets="react">
+try {
+const { useState, useEffect, useRef, forwardRef } = React;
+
+// ---------- Persistent storage shim ----------
+// Replaces the Claude-artifact-only window.storage API with a localStorage-backed
+// equivalent, so the app keeps working once hosted as a normal web page.
+window.storage = {
+  async get(key) {
+    try {
+      const raw = localStorage.getItem("crmcot:" + key);
+      if (raw === null) return null;
+      return { key, value: raw, shared: false };
+    } catch (e) { return null; }
+  },
+  async set(key, value) {
+    try {
+      localStorage.setItem("crmcot:" + key, value);
+      return { key, value, shared: false };
+    } catch (e) { console.error("Error guardando en localStorage", e); return null; }
+  },
+};
+
+// ---------- Self-contained icon set (no external icon library / CDN needed) ----------
+function makeIcon(children) {
+  return function IconCmp({ size = 16, color = "currentColor", style, className, strokeWidth = 2 }) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}
+        strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round"
+        style={style} className={className}>
+        {children}
+      </svg>
+    );
+  };
+}
+
+const LayoutDashboard = makeIcon(<><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></>);
+const Users = makeIcon(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></>);
+const Package = makeIcon(<><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="M3.3 7 12 12l8.7-5"/><path d="M12 22V12"/></>);
+const FileText = makeIcon(<><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5Z"/><path d="M14 2v6h6"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></>);
+const Plus = makeIcon(<><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></>);
+const Trash2 = makeIcon(<><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></>);
+const Search = makeIcon(<><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></>);
+const Edit2 = makeIcon(<><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></>);
+const X = makeIcon(<><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>);
+const Save = makeIcon(<><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></>);
+const Printer = makeIcon(<><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></>);
+const ChevronLeft = makeIcon(<polyline points="15 18 9 12 15 6"/>);
+const TrendingUp = makeIcon(<><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></>);
+const Building2 = makeIcon(<><path d="M6 22V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v18Z"/><path d="M16 10h4a1 1 0 0 1 1 1v11h-5"/><path d="M9 22v-4h4v4"/><line x1="9" y1="7" x2="9" y2="7"/><line x1="9" y1="11" x2="9" y2="11"/><line x1="9" y1="15" x2="9" y2="15"/><line x1="13" y1="7" x2="13" y2="7"/><line x1="13" y1="11" x2="13" y2="11"/></>);
+const Phone = makeIcon(<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92Z"/>);
+const Mail = makeIcon(<><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/></>);
+const MapPin = makeIcon(<><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></>);
+const Menu = makeIcon(<><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></>);
+const Copy = makeIcon(<><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></>);
+const Eye = makeIcon(<><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></>);
+const ChevronUp = makeIcon(<polyline points="18 15 12 9 6 15"/>);
+const ChevronDown = makeIcon(<polyline points="6 9 12 15 18 9"/>);
+const Camera = makeIcon(<><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3.5"/></>);
+const Link2 = makeIcon(<><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" y1="12" x2="16" y2="12"/></>);
+const Lock = makeIcon(<><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></>);
+const HardHat = makeIcon(<><path d="M2 18h20"/><path d="M4 18a8 8 0 0 1 16 0"/><path d="M12 4v6"/><path d="M8 8v2"/><path d="M16 8v2"/></>);
+const Globe = makeIcon(<><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/></>);
+const ExternalLink = makeIcon(<><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></>);
+const Download = makeIcon(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></>);
+const Folder = makeIcon(<path d="M4 4h5l2 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/>);
+const ArrowUpDown = makeIcon(<><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></>);
+
+
+// ---------- Tokens ----------
+const C = {
+  navy900: "#12233A",
+  navy700: "#1B3A5C",
+  navy600: "#234A72",
+  navy100: "#EAF0F6",
+  gold: "#C99A3A",
+  goldDark: "#A87F2A",
+  bg: "#F4F5F7",
+  card: "#FFFFFF",
+  border: "#E1E4EA",
+  text: "#1B222C",
+  textMuted: "#67707D",
+  success: "#2F7D5A",
+  successBg: "#E8F3EC",
+  danger: "#B3402F",
+  dangerBg: "#FBEAE6",
+};
+
+const fmtCLP = (n) => "$" + new Intl.NumberFormat("es-CL").format(Math.round(n || 0));
+const todayISO = () => new Date().toISOString().slice(0, 10);
+const fmtDate = (iso) => {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  return `${d}-${m}-${y}`;
+};
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+const emptyClient = { name: "", rut: "", contact: "", phone: "", email: "", address: "" };
+const emptySupplier = { description: "", link: "" };
+const emptyProject = { name: "", description: "" };
+const emptyCompany = { name: "Mi Empresa Ltda.", contact: "", phone: "", email: "", logo: "" };
+const emptyItem = () => ({ id: uid(), image: "", description: "", qty: 1, unitPrice: 0, m2: "", ml: "", cost: "", purchaseLink: "" });
+
+const QUOTE_TYPES = {
+  producto: { label: "Cotización de productos", short: "Producto", icon: Package },
+  mano_obra: { label: "Cotización de mano de obra", short: "Mano de obra", icon: HardHat },
+};
+// Which fields each quote type shows on its items
+const TYPE_FLAGS = {
+  producto: { showImage: true, showQty: true, showM2ML: false, showIVA: true },
+  mano_obra: { showImage: false, showQty: false, showM2ML: true, showIVA: false },
+};
+
+const QUOTE_STATUSES = {
+  en_espera: { label: "En espera", tone: "gold" },
+  aceptada: { label: "Aceptada", tone: "success" },
+  perdida: { label: "Perdida", tone: "danger" },
+};
+function statusOf(quote) {
+  return QUOTE_STATUSES[quote.status] ? quote.status : "en_espera";
+}
+
+async function loadKey(key, fallback) {
+  try {
+    const res = await window.storage.get(key, false);
+    if (!res || !res.value) return fallback;
+    return JSON.parse(res.value);
+  } catch (e) { return fallback; }
+}
+async function saveKey(key, value) {
+  try { await window.storage.set(key, JSON.stringify(value), false); return true; }
+  catch (e) { console.error("Error guardando", key, e); return false; }
+}
+
+function initials(name) {
+  return (name || "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "EM";
+}
+
+function CompanyLogo({ company, size, radius }) {
+  const r = radius ?? size;
+  if (company.logo) {
+    return (
+      <div className="flex items-center justify-center flex-shrink-0" style={{ width: size, height: size }}>
+        <img src={company.logo} alt="" style={{ maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto", objectFit: "contain" }} />
+      </div>
+    );
+  }
+  return (
+    <div
+      className="flex items-center justify-center flex-shrink-0"
+      style={{ width: size, height: size, borderRadius: r, background: C.gold }}
+    >
+      <span style={{ color: "#231b06", fontWeight: 800, fontSize: size * 0.36 }}>{initials(company.name)}</span>
+    </div>
+  );
+}
+
+// Prints only the element with id="print-quote-doc" (see the @media print rule
+// rendered inside QuoteEditor / QuoteDetail). No external libraries required —
+// the person picks "Guardar como PDF" as the destination in the browser's print dialog.
+function printQuoteDocument() {
+  window.print();
+}
+
+function genQuoteNumber(existing) {
+  const yy = new Date().getFullYear().toString().slice(-2);
+  let n;
+  do {
+    const p1 = Math.floor(1000000 + Math.random() * 8999999);
+    const p2 = Math.floor(100 + Math.random() * 899);
+    n = `${p1}-${p2}-COT${yy}`;
+  } while (existing.includes(n));
+  return n;
+}
+
+function lineTotal(item) {
+  const m2 = Number(item.m2) || 0;
+  const ml = Number(item.ml) || 0;
+  const price = Number(item.unitPrice) || 0;
+  if (m2 > 0) return m2 * price;
+  if (ml > 0) return ml * price;
+  const qty = item.qty === "" || item.qty == null ? 1 : Number(item.qty) || 0;
+  return price * qty;
+}
+function subtotalOf(items) {
+  return (items || []).reduce((s, it) => s + lineTotal(it), 0);
+}
+function grandTotalOf(quote) {
+  const sub = subtotalOf(quote.items);
+  return quote.includeIVA ? sub * 1.19 : sub;
+}
+function typeOf(quote) {
+  return QUOTE_TYPES[quote.type] ? quote.type : "producto";
+}
+
+const SORT_OPTIONS = [
+  { key: "date-desc", label: "Fecha: más reciente a más antigua" },
+  { key: "date-asc", label: "Fecha: más antigua a más reciente" },
+  { key: "price-desc", label: "Precio: mayor a menor" },
+  { key: "price-asc", label: "Precio: menor a mayor" },
+];
+function sortQuotes(list, sortKey) {
+  const arr = [...list];
+  if (sortKey === "date-desc") arr.sort((a, b) => new Date(a.date) - new Date(b.date));
+  else if (sortKey === "date-asc") arr.sort((a, b) => new Date(b.date) - new Date(a.date));
+  else if (sortKey === "price-desc") arr.sort((a, b) => grandTotalOf(b) - grandTotalOf(a));
+  else if (sortKey === "price-asc") arr.sort((a, b) => grandTotalOf(a) - grandTotalOf(b));
+  return arr;
+}
+
+const MONTHS_ES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const YEAR_RANGE_START = 2026;
+const YEAR_RANGE_END = 2070;
+const YEAR_RANGE = Array.from({ length: YEAR_RANGE_END - YEAR_RANGE_START + 1 }, (_, i) => YEAR_RANGE_START + i);
+
+function filterByMonthYear(list, month, year) {
+  if (month === "all" && year === "all") return list;
+  return list.filter((qt) => {
+    if (!qt.date) return false;
+    const d = new Date(qt.date);
+    const okMonth = month === "all" || d.getMonth() + 1 === Number(month);
+    const okYear = year === "all" || d.getFullYear() === Number(year);
+    return okMonth && okYear;
+  });
+}
+
+const CLIENT_SORT_OPTIONS = [
+  { key: "none", label: "Orden por defecto" },
+  { key: "amount-desc", label: "Monto: mayor a menor" },
+  { key: "amount-asc", label: "Monto: menor a mayor" },
+];
+function clientTotal(clientId, quotes) {
+  return quotes.filter((q) => q.clientId === clientId).reduce((s, q) => s + grandTotalOf(q), 0);
+}
+function sortClients(list, quotes, sortKey) {
+  if (sortKey === "none") return list;
+  const arr = [...list];
+  if (sortKey === "amount-desc") arr.sort((a, b) => clientTotal(b.id, quotes) - clientTotal(a.id, quotes));
+  else if (sortKey === "amount-asc") arr.sort((a, b) => clientTotal(a.id, quotes) - clientTotal(b.id, quotes));
+  return arr;
+}
+
+// ---------- UI atoms ----------
+function Eyebrow({ children }) {
+  return <div className="text-xs font-semibold uppercase mb-1" style={{ letterSpacing: "0.08em", color: C.textMuted }}>{children}</div>;
+}
+function Field({ label, children }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-xs font-semibold uppercase" style={{ letterSpacing: "0.06em", color: C.textMuted }}>{label}</label>
+      {children}
+    </div>
+  );
+}
+function inputStyle(extra) {
+  return { border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 11px", fontSize: 14, color: C.text, background: C.card, outline: "none", width: "100%", ...extra };
+}
+function TextInput(props) {
+  const { style, ...rest } = props;
+  const [focus, setFocus] = useState(false);
+  return (
+    <input
+      {...rest}
+      onFocus={(e) => { setFocus(true); props.onFocus && props.onFocus(e); }}
+      onBlur={(e) => { setFocus(false); props.onBlur && props.onBlur(e); }}
+      style={inputStyle({ ...(style || {}), borderColor: focus ? C.navy600 : C.border, boxShadow: focus ? `0 0 0 3px ${C.navy100}` : "none" })}
+    />
+  );
+}
+function Btn({ children, onClick, variant = "primary", type = "button", small, style, disabled }) {
+  const base = { display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: small ? 12.5 : 13.5, padding: small ? "6px 10px" : "9px 15px", borderRadius: 8, border: "1px solid transparent", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1, transition: "filter 120ms ease" };
+  const variants = {
+    primary: { background: C.navy700, color: "#fff" },
+    gold: { background: C.gold, color: "#231b06" },
+    ghost: { background: "transparent", color: C.navy700, border: `1px solid ${C.border}` },
+    danger: { background: C.dangerBg, color: C.danger },
+    subtle: { background: C.navy100, color: C.navy700 },
+    dashed: { background: "transparent", color: C.navy700, border: `1.5px dashed ${C.navy600}` },
+  };
+  return (
+    <button type={type} disabled={disabled} onClick={onClick}
+      onMouseEnter={(e) => (e.currentTarget.style.filter = "brightness(0.95)")}
+      onMouseLeave={(e) => (e.currentTarget.style.filter = "none")}
+      style={{ ...base, ...variants[variant], ...style }}>
+      {children}
+    </button>
+  );
+}
+function Badge({ children, tone = "navy" }) {
+  const tones = { navy: { background: C.navy100, color: C.navy700 }, gold: { background: "#F7ECD6", color: C.goldDark }, success: { background: C.successBg, color: C.success }, danger: { background: C.dangerBg, color: C.danger } };
+  return <span style={{ ...tones[tone], fontSize: 11.5, fontWeight: 700, padding: "3px 9px", borderRadius: 999, letterSpacing: "0.03em" }}>{children}</span>;
+}
+function EmptyState({ icon: Icon, title, hint, action }) {
+  return (
+    <div className="flex flex-col items-center justify-center text-center py-16 px-6" style={{ color: C.textMuted }}>
+      <div className="flex items-center justify-center mb-4" style={{ width: 52, height: 52, borderRadius: 14, background: C.navy100 }}>
+        <Icon size={24} color={C.navy700} />
+      </div>
+      <div className="font-semibold mb-1" style={{ color: C.text, fontSize: 15 }}>{title}</div>
+      <div className="text-sm mb-4" style={{ maxWidth: 320 }}>{hint}</div>
+      {action}
+    </div>
+  );
+}
+function Modal({ title, onClose, children, width = 480 }) {
+  return (
+    <div className="fixed inset-0 flex items-center justify-center p-4" style={{ background: "rgba(18,35,58,0.45)", zIndex: 50 }} onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: C.card, borderRadius: 14, width: "100%", maxWidth: width, maxHeight: "88vh", overflowY: "auto", boxShadow: "0 24px 60px rgba(18,35,58,0.28)" }}>
+        <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: `1px solid ${C.border}` }}>
+          <div className="font-semibold" style={{ fontSize: 15, color: C.text }}>{title}</div>
+          <button onClick={onClose} style={{ color: C.textMuted }}><X size={18} /></button>
+        </div>
+        <div className="p-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+function IconBtn({ children, onClick, danger, disabled }) {
+  return (
+    <button onClick={onClick} disabled={disabled} className="flex items-center justify-center"
+      style={{ width: 26, height: 26, borderRadius: 6, background: danger ? C.dangerBg : C.navy100, color: danger ? C.danger : C.navy700, opacity: disabled ? 0.35 : 1, cursor: disabled ? "default" : "pointer" }}>
+      {children}
+    </button>
+  );
+}
+
+// ---------- App ----------
+function App() {
+  const [loading, setLoading] = useState(true);
+  const [view, setView] = useState("dashboard");
+  const [navOpen, setNavOpen] = useState(false);
+
+  const [company, setCompany] = useState(emptyCompany);
+  const [clients, setClients] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [quotes, setQuotes] = useState([]);
+
+  const [clientModal, setClientModal] = useState(null);
+  const [supplierModal, setSupplierModal] = useState(null);
+  const [projectModal, setProjectModal] = useState(null);
+  const [companyModal, setCompanyModal] = useState(false);
+  const [activeQuoteId, setActiveQuoteId] = useState(null);
+  const [editQuoteId, setEditQuoteId] = useState(null);
+  const [newQuoteType, setNewQuoteType] = useState("producto");
+  const [newQuoteProjectId, setNewQuoteProjectId] = useState(null);
+  const [activeProjectId, setActiveProjectId] = useState(null);
+  const [activeClientId, setActiveClientId] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
+
+  useEffect(() => {
+    (async () => {
+      const [c, cl, sup, pr, qt] = await Promise.all([
+        loadKey("crm:company", emptyCompany),
+        loadKey("crm:clients", []),
+        loadKey("crm:suppliers", []),
+        loadKey("crm:projects", []),
+        loadKey("crm:quotes", []),
+      ]);
+      setCompany(c); setClients(cl); setSuppliers(sup); setProjects(pr); setQuotes(qt);
+      setLoading(false);
+    })();
+  }, []);
+
+  const persistClients = async (next) => { setClients(next); await saveKey("crm:clients", next); };
+  const persistSuppliers = async (next) => { setSuppliers(next); await saveKey("crm:suppliers", next); };
+  const persistProjects = async (next) => { setProjects(next); await saveKey("crm:projects", next); };
+  const persistQuotes = async (next) => { setQuotes(next); await saveKey("crm:quotes", next); };
+  const persistCompany = async (next) => { setCompany(next); await saveKey("crm:company", next); };
+
+  const clientById = (id) => clients.find((c) => c.id === id);
+  const projectById = (id) => projects.find((p) => p.id === id);
+
+  const nav = [
+    { key: "dashboard", label: "Panel", icon: LayoutDashboard },
+    { key: "clients", label: "Clientes", icon: Users },
+    { key: "suppliers", label: "Proveedores", icon: Globe },
+    { key: "projects", label: "Proyectos", icon: Folder },
+    { key: "quotes-producto", label: "Cotizaciones de productos", icon: Package },
+    { key: "quotes-mano_obra", label: "Cotización de mano de obra", icon: HardHat },
+  ];
+
+  const openNewQuote = (type, projectId = null) => { setEditQuoteId(null); setNewQuoteType(type); setNewQuoteProjectId(projectId); setView("quoteForm"); };
+
+  if (loading) {
+    return <div className="flex items-center justify-center h-full w-full py-24" style={{ color: C.textMuted }}>Cargando datos…</div>;
+  }
+
+  return (
+    <div className="w-full min-h-screen flex" style={{ background: C.bg, fontFamily: "ui-sans-serif, system-ui, sans-serif" }}>
+      <div className={`fixed md:static inset-y-0 left-0 z-40 flex flex-col transition-transform ${navOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`} style={{ width: 232, background: C.navy900, flexShrink: 0 }}>
+        <div className="px-5 pt-6 pb-5 flex items-center gap-2.5">
+          <CompanyLogo company={company} size={34} radius={9} />
+          <div className="min-w-0">
+            <div className="text-white font-semibold text-sm truncate">{company.name}</div>
+            <div style={{ color: "#8FA3B8", fontSize: 11 }}>CRM Cotizaciones</div>
+          </div>
+        </div>
+        <div className="flex-1 px-3 flex flex-col gap-1 mt-2">
+          {nav.map((n) => {
+            const Icon = n.icon;
+            const active = view === n.key;
+            return (
+              <button key={n.key} onClick={() => { setView(n.key); setActiveQuoteId(null); setEditQuoteId(null); setActiveProjectId(null); setActiveClientId(null); setNavOpen(false); }}
+                className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left"
+                style={{ background: active ? "rgba(255,255,255,0.09)" : "transparent", color: active ? "#fff" : "#B7C4D4", fontWeight: active ? 700 : 500, fontSize: 13 }}>
+                <Icon size={16} className="flex-shrink-0" /><span>{n.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button onClick={() => setCompanyModal(true)} className="mx-3 mb-5 flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left" style={{ color: "#8FA3B8", fontSize: 12.5 }}>
+          <Building2 size={15} />Datos de la empresa
+        </button>
+      </div>
+
+      {navOpen && <div className="fixed inset-0 z-30 md:hidden" style={{ background: "rgba(0,0,0,0.4)" }} onClick={() => setNavOpen(false)} />}
+
+      <div className="flex-1 min-w-0">
+        <div className="md:hidden flex items-center gap-3 px-4 py-3" style={{ background: C.navy900, color: "#fff" }}>
+          <button onClick={() => setNavOpen(true)}><Menu size={20} /></button>
+          <CompanyLogo company={company} size={28} radius={7} />
+          <div className="font-semibold text-sm">{company.name}</div>
+        </div>
+
+        <div className="px-5 md:px-9 py-7 max-w-5xl mx-auto">
+          {view === "dashboard" && (
+            <Dashboard clients={clients} suppliers={suppliers} quotes={quotes} clientById={clientById}
+              onOpenQuote={(id) => { setActiveQuoteId(id); setView("quoteView"); }}
+              onNewQuote={(type) => openNewQuote(type)} />
+          )}
+
+          {view === "clients" && (
+            <ClientsView clients={clients} quotes={quotes}
+              onAdd={() => setClientModal({ data: { ...emptyClient, id: uid() } })}
+              onEdit={(c) => setClientModal({ data: { ...c } })}
+              onDelete={(c) => setConfirmDelete({ type: "client", id: c.id, label: c.name })}
+              onOpen={(id) => { setActiveClientId(id); setView("clientDetail"); }} />
+          )}
+
+          {view === "clientDetail" && activeClientId && clientById(activeClientId) && (
+            <ClientDetail
+              client={clientById(activeClientId)}
+              quotes={quotes.filter((q) => q.clientId === activeClientId)}
+              onBack={() => setView("clients")}
+              onEditClient={() => setClientModal({ data: { ...clientById(activeClientId) } })}
+              onView={(id) => { setActiveQuoteId(id); setView("quoteView"); }}
+              onEdit={(id) => { const qt = quotes.find((x) => x.id === id); setEditQuoteId(id); setNewQuoteType(typeOf(qt)); setNewQuoteProjectId(qt.projectId || null); setView("quoteForm"); }}
+              onDelete={(q) => setConfirmDelete({ type: "quote", id: q.id, label: q.number })}
+              onChangeStatus={(id, status) => persistQuotes(quotes.map((x) => (x.id === id ? { ...x, status } : x)))}
+              onDuplicate={async (q) => {
+                const copy = { ...q, id: uid(), number: genQuoteNumber(quotes.map((x) => x.number)), date: todayISO(), status: "en_espera", createdAt: new Date().toISOString() };
+                await persistQuotes([copy, ...quotes]);
+                setActiveQuoteId(copy.id); setView("quoteView");
+              }} />
+          )}
+
+          {view === "suppliers" && (
+            <SuppliersView suppliers={suppliers}
+              onAdd={() => setSupplierModal({ data: { ...emptySupplier, id: uid() } })}
+              onEdit={(s) => setSupplierModal({ data: { ...s } })}
+              onDelete={(s) => setConfirmDelete({ type: "supplier", id: s.id, label: s.description || s.link })} />
+          )}
+
+          {view === "projects" && (
+            <ProjectsView projects={projects} quotes={quotes} clientById={clientById}
+              onAdd={() => setProjectModal({ data: { ...emptyProject, id: uid() } })}
+              onEdit={(p) => setProjectModal({ data: { ...p } })}
+              onDelete={(p) => setConfirmDelete({ type: "project", id: p.id, label: p.name })}
+              onOpen={(id) => { setActiveProjectId(id); setView("projectDetail"); }}
+              onViewQuote={(id) => { setActiveQuoteId(id); setView("quoteView"); }} />
+          )}
+
+          {view === "projectDetail" && activeProjectId && projectById(activeProjectId) && (
+            <ProjectDetail
+              project={projectById(activeProjectId)}
+              quotes={quotes.filter((q) => q.projectId === activeProjectId)}
+              clientById={clientById}
+              onBack={() => setView("projects")}
+              onEditProject={() => setProjectModal({ data: { ...projectById(activeProjectId) } })}
+              onNewQuote={(type) => openNewQuote(type, activeProjectId)}
+              onView={(id) => { setActiveQuoteId(id); setView("quoteView"); }}
+              onEdit={(id) => { const qt = quotes.find((x) => x.id === id); setEditQuoteId(id); setNewQuoteType(typeOf(qt)); setNewQuoteProjectId(activeProjectId); setView("quoteForm"); }}
+              onDelete={(q) => setConfirmDelete({ type: "quote", id: q.id, label: q.number })}
+              onChangeStatus={(id, status) => persistQuotes(quotes.map((x) => (x.id === id ? { ...x, status } : x)))}
+              onDuplicate={async (q) => {
+                const copy = { ...q, id: uid(), number: genQuoteNumber(quotes.map((x) => x.number)), date: todayISO(), status: "en_espera", createdAt: new Date().toISOString() };
+                await persistQuotes([copy, ...quotes]);
+                setActiveQuoteId(copy.id); setView("quoteView");
+              }} />
+          )}
+
+          {(view === "quotes-producto" || view === "quotes-mano_obra") && (
+            <QuotesView
+              quoteType={view === "quotes-producto" ? "producto" : "mano_obra"}
+              quotes={quotes.filter((q) => typeOf(q) === (view === "quotes-producto" ? "producto" : "mano_obra"))}
+              clientById={clientById}
+              onNew={() => openNewQuote(view === "quotes-producto" ? "producto" : "mano_obra")}
+              onView={(id) => { setActiveQuoteId(id); setView("quoteView"); }}
+              onEdit={(id) => { setEditQuoteId(id); setNewQuoteType(view === "quotes-producto" ? "producto" : "mano_obra"); setView("quoteForm"); }}
+              onDelete={(q) => setConfirmDelete({ type: "quote", id: q.id, label: q.number })}
+              onChangeStatus={(id, status) => persistQuotes(quotes.map((x) => (x.id === id ? { ...x, status } : x)))}
+              onDuplicate={async (q) => {
+                const copy = { ...q, id: uid(), number: genQuoteNumber(quotes.map((x) => x.number)), date: todayISO(), status: "en_espera", createdAt: new Date().toISOString() };
+                await persistQuotes([copy, ...quotes]);
+                setActiveQuoteId(copy.id); setView("quoteView");
+              }} />
+          )}
+
+          {view === "quoteForm" && (
+            <QuoteEditor
+              company={company} clients={clients}
+              existingNumbers={quotes.map((q) => q.number)}
+              initialQuote={editQuoteId ? quotes.find((q) => q.id === editQuoteId) : null}
+              quoteType={newQuoteType}
+              projectId={newQuoteProjectId}
+              onCancel={() => setView(newQuoteProjectId ? "projectDetail" : `quotes-${newQuoteType}`)}
+              onCreateClient={() => setClientModal({ data: { ...emptyClient, id: uid() } })}
+              onSave={async (q) => {
+                if (editQuoteId) {
+                  const next = quotes.map((x) => (x.id === editQuoteId ? { ...x, ...q } : x));
+                  await persistQuotes(next);
+                  setActiveQuoteId(editQuoteId);
+                } else {
+                  const withNumber = { ...q, id: uid(), number: genQuoteNumber(quotes.map((x) => x.number)), createdAt: new Date().toISOString() };
+                  await persistQuotes([withNumber, ...quotes]);
+                  setActiveQuoteId(withNumber.id);
+                }
+                setView("quoteView");
+              }}
+            />
+          )}
+
+          {view === "quoteView" && activeQuoteId && quotes.find((q) => q.id === activeQuoteId) && (
+            <QuoteDetail
+              quote={quotes.find((q) => q.id === activeQuoteId)}
+              company={company}
+              client={clientById(quotes.find((q) => q.id === activeQuoteId).clientId)}
+              clients={clients}
+              onBack={() => {
+                const qt = quotes.find((q) => q.id === activeQuoteId);
+                if (qt.projectId) { setActiveProjectId(qt.projectId); setView("projectDetail"); }
+                else setView(`quotes-${typeOf(qt)}`);
+              }}
+              onEdit={() => {
+                const qt = quotes.find((q) => q.id === activeQuoteId);
+                setEditQuoteId(activeQuoteId); setNewQuoteType(typeOf(qt)); setNewQuoteProjectId(qt.projectId || null); setView("quoteForm");
+              }}
+              onChangeClient={async (clientId) => {
+                const next = quotes.map((x) => (x.id === activeQuoteId ? { ...x, clientId } : x));
+                await persistQuotes(next);
+              }}
+            />
+          )}
+        </div>
+      </div>
+
+      {clientModal && (
+        <ClientModal data={clientModal.data} onClose={() => setClientModal(null)}
+          onSave={async (c) => {
+            const exists = clients.some((x) => x.id === c.id);
+            const next = exists ? clients.map((x) => (x.id === c.id ? c : x)) : [c, ...clients];
+            await persistClients(next); setClientModal(null);
+          }} />
+      )}
+      {supplierModal && (
+        <SupplierModal data={supplierModal.data} onClose={() => setSupplierModal(null)}
+          onSave={async (s) => {
+            const exists = suppliers.some((x) => x.id === s.id);
+            const next = exists ? suppliers.map((x) => (x.id === s.id ? s : x)) : [s, ...suppliers];
+            await persistSuppliers(next); setSupplierModal(null);
+          }} />
+      )}
+      {projectModal && (
+        <ProjectModal data={projectModal.data} onClose={() => setProjectModal(null)}
+          onSave={async (p) => {
+            const exists = projects.some((x) => x.id === p.id);
+            const next = exists ? projects.map((x) => (x.id === p.id ? p : x)) : [p, ...projects];
+            await persistProjects(next); setProjectModal(null);
+          }} />
+      )}
+      {companyModal && (
+        <CompanyModal data={company} onClose={() => setCompanyModal(false)}
+          onSave={async (c) => { await persistCompany(c); setCompanyModal(false); }} />
+      )}
+      {confirmDelete && (
+        <Modal title="Confirmar eliminación" onClose={() => setConfirmDelete(null)} width={380}>
+          <div className="text-sm mb-5" style={{ color: C.text }}>¿Eliminar <b>{confirmDelete.label || "este registro"}</b>? Esta acción no se puede deshacer.</div>
+          <div className="flex justify-end gap-2">
+            <Btn variant="ghost" onClick={() => setConfirmDelete(null)}>Cancelar</Btn>
+            <Btn variant="danger" onClick={async () => {
+              if (confirmDelete.type === "client") await persistClients(clients.filter((c) => c.id !== confirmDelete.id));
+              if (confirmDelete.type === "supplier") await persistSuppliers(suppliers.filter((s) => s.id !== confirmDelete.id));
+              if (confirmDelete.type === "project") {
+                await persistProjects(projects.filter((p) => p.id !== confirmDelete.id));
+                await persistQuotes(quotes.map((q) => (q.projectId === confirmDelete.id ? { ...q, projectId: null } : q)));
+                if (activeProjectId === confirmDelete.id) { setActiveProjectId(null); setView("projects"); }
+              }
+              if (confirmDelete.type === "quote") await persistQuotes(quotes.filter((q) => q.id !== confirmDelete.id));
+              setConfirmDelete(null);
+            }}>Eliminar</Btn>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+// ---------- Dashboard ----------
+function Dashboard({ clients, suppliers, quotes, clientById, onOpenQuote, onNewQuote }) {
+  const now = new Date();
+  const thisMonth = quotes.filter((q) => { const d = new Date(q.date); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); });
+  const acceptedThisMonth = thisMonth.filter((q) => statusOf(q) === "aceptada");
+  const acceptedThisMonthValue = acceptedThisMonth.reduce((s, q) => s + grandTotalOf(q), 0);
+  const stats = [
+    { label: "Clientes", value: clients.length, icon: Users },
+    { label: "Proveedores", value: suppliers.length, icon: Globe },
+    { label: "Cotizaciones este mes", value: thisMonth.length, icon: FileText },
+    { label: "Monto cotizado este mes (aceptadas)", value: fmtCLP(acceptedThisMonthValue), icon: TrendingUp, isMoney: true },
+  ];
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+        <div><Eyebrow>Panel</Eyebrow><h1 className="text-2xl font-bold tracking-tight" style={{ color: C.text }}>Resumen general</h1></div>
+        <div className="flex gap-2">
+          <Btn variant="gold" onClick={() => onNewQuote("producto")}><Plus size={15} /> Cotización de productos</Btn>
+          <Btn variant="subtle" onClick={() => onNewQuote("mano_obra")}><Plus size={15} /> Cotización de mano de obra</Btn>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-8">
+        {stats.map((s) => {
+          const Icon = s.icon;
+          return (
+            <div key={s.label} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12 }} className="p-4">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center justify-center" style={{ width: 30, height: 30, borderRadius: 8, background: C.navy100 }}><Icon size={15} color={C.navy700} /></div>
+              </div>
+              <div className="font-bold" style={{ fontSize: s.isMoney ? 19 : 24, color: C.text, fontVariantNumeric: "tabular-nums" }}>{s.value}</div>
+              <div className="text-xs mt-0.5" style={{ color: C.textMuted }}>{s.label}</div>
+            </div>
+          );
+        })}
+      </div>
+      <Eyebrow>Cotizaciones recientes</Eyebrow>
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden" }}>
+        {quotes.length === 0 ? (
+          <EmptyState icon={FileText} title="Aún no hay cotizaciones" hint="Crea tu primera cotización de productos o de mano de obra para verla aquí." action={<Btn variant="primary" onClick={() => onNewQuote("producto")}><Plus size={14} /> Crear cotización</Btn>} />
+        ) : quotes.slice(0, 6).map((q, i) => {
+          const client = clientById(q.clientId);
+          const t = QUOTE_TYPES[typeOf(q)];
+          return (
+            <div key={q.id} onClick={() => onOpenQuote(q.id)} className="flex items-center justify-between px-4 py-3 cursor-pointer gap-3" style={{ borderTop: i === 0 ? "none" : `1px solid ${C.border}` }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = C.bg)} onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <div className="font-semibold text-sm truncate" style={{ color: C.text }}>{client ? client.name : "Sin cliente"}</div>
+                  <Badge tone={typeOf(q) === "producto" ? "navy" : "gold"}>{t.short}</Badge>
+                </div>
+                <div className="text-xs" style={{ color: C.textMuted }}>{q.number} · {fmtDate(q.date)}</div>
+              </div>
+              <div className="font-semibold text-sm flex-shrink-0" style={{ color: C.navy700, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(grandTotalOf(q))}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ---------- Clients ----------
+function ClientsView({ clients, quotes, onAdd, onEdit, onDelete, onOpen }) {
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState("none");
+  const filtered = sortClients(clients.filter((c) => (c.name + c.rut + c.contact).toLowerCase().includes(q.toLowerCase())), quotes, sort);
+  return (
+    <div>
+      <ViewHeader title="Clientes" subtitle="Empresas e instituciones a las que cotizas" action={<Btn variant="gold" onClick={onAdd}><Plus size={15} /> Nuevo cliente</Btn>} />
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-1">
+        <SearchBar value={q} onChange={setQ} placeholder="Buscar por nombre, RUT o contacto…" />
+        {clients.length > 0 && <SortSelect value={sort} onChange={setSort} options={CLIENT_SORT_OPTIONS} />}
+      </div>
+      {filtered.length === 0 ? (
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12 }}>
+          <EmptyState icon={Users} title={clients.length === 0 ? "Sin clientes registrados" : "Sin resultados"}
+            hint={clients.length === 0 ? "Registra tu primer cliente para poder generar cotizaciones a su nombre." : "Prueba con otro término de búsqueda."}
+            action={clients.length === 0 && <Btn variant="primary" onClick={onAdd}><Plus size={14} /> Agregar cliente</Btn>} />
+        </div>
+      ) : (
+        <div className="grid sm:grid-cols-2 gap-3">
+          {filtered.map((c) => {
+            const count = quotes.filter((q2) => q2.clientId === c.id).length;
+            const total = clientTotal(c.id, quotes);
+            return (
+              <div key={c.id} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12 }} className="p-4">
+                <div className="flex items-start justify-between">
+                  <div className="min-w-0 cursor-pointer" onClick={() => onOpen(c.id)}>
+                    <div className="font-semibold text-sm truncate" style={{ color: C.text }}>{c.name || "(sin nombre)"}</div>
+                    {c.rut && <div className="text-xs mt-0.5" style={{ color: C.textMuted }}>RUT {c.rut}</div>}
+                  </div>
+                  <div className="flex gap-1 flex-shrink-0">
+                    <IconBtn onClick={() => onEdit(c)}><Edit2 size={13} /></IconBtn>
+                    <IconBtn onClick={() => onDelete(c)} danger><Trash2 size={13} /></IconBtn>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-col gap-1.5 cursor-pointer" onClick={() => onOpen(c.id)}>
+                  {c.contact && <InfoLine icon={Users} text={c.contact} />}
+                  {c.phone && <InfoLine icon={Phone} text={c.phone} />}
+                  {c.email && <InfoLine icon={Mail} text={c.email} />}
+                  {c.address && <InfoLine icon={MapPin} text={c.address} />}
+                </div>
+                <div className="mt-3 pt-3 cursor-pointer flex items-center justify-between" style={{ borderTop: `1px solid ${C.border}` }} onClick={() => onOpen(c.id)}>
+                  <Badge tone="navy">{count} cotización{count === 1 ? "" : "es"}</Badge>
+                  {total > 0 && <span className="text-sm font-semibold" style={{ color: C.navy700, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(total)}</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ClientDetail({ client, quotes, onBack, onEditClient, onView, onEdit, onDelete, onDuplicate, onChangeStatus }) {
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState("price-desc");
+  const [month, setMonth] = useState("all");
+  const [year, setYear] = useState("all");
+  const filtered = sortQuotes(filterByMonthYear(quotes.filter((qt) => qt.number.toLowerCase().includes(q.toLowerCase())), month, year), sort);
+  const total = quotes.reduce((s, qt) => s + grandTotalOf(qt), 0);
+
+  return (
+    <div>
+      <button onClick={onBack} className="flex items-center gap-1.5 text-sm mb-4" style={{ color: C.textMuted }}><ChevronLeft size={15} /> Volver a clientes</button>
+
+      <div className="flex items-start justify-between mb-5 flex-wrap gap-3">
+        <div>
+          <Eyebrow>Cliente</Eyebrow>
+          <h1 className="text-2xl font-bold tracking-tight" style={{ color: C.text }}>{client.name}</h1>
+          <div className="text-sm mt-1 flex flex-col gap-0.5" style={{ color: C.textMuted }}>
+            {client.rut && <span>RUT {client.rut}</span>}
+            {client.contact && <span>{client.contact}</span>}
+            {client.phone && <span>{client.phone}</span>}
+            {client.email && <span>{client.email}</span>}
+          </div>
+        </div>
+        <Btn variant="ghost" onClick={onEditClient}><Edit2 size={14} /> Editar cliente</Btn>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <SearchBar value={q} onChange={setQ} placeholder="Buscar por número de cotización…" />
+        {quotes.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <MonthYearFilter month={month} year={year} onMonth={setMonth} onYear={setYear} />
+            <SortSelect value={sort} onChange={setSort} />
+          </div>
+        )}
+      </div>
+
+      {quotes.length > 0 && (
+        <div className="flex items-center justify-between mb-4 px-4 py-3" style={{ background: C.navy100, borderRadius: 10 }}>
+          <span className="text-sm font-semibold" style={{ color: C.navy700 }}>Total cotizado a este cliente</span>
+          <span className="font-bold" style={{ color: C.navy700, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(total)}</span>
+        </div>
+      )}
+
+      {filtered.length === 0 ? (
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12 }}>
+          <EmptyState icon={FileText} title={quotes.length === 0 ? "Sin cotizaciones para este cliente" : "Sin resultados"}
+            hint={quotes.length === 0 ? "Las cotizaciones que generes a nombre de este cliente aparecerán aquí." : "Prueba con otro término de búsqueda."} />
+        </div>
+      ) : (
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden" }}>
+          {filtered.map((qt, i) => {
+            const t = QUOTE_TYPES[typeOf(qt)];
+            const st = QUOTE_STATUSES[statusOf(qt)];
+            return (
+              <div key={qt.id} className="flex items-center justify-between px-4 py-3 gap-3" style={{ borderTop: i === 0 ? "none" : `1px solid ${C.border}` }}>
+                <div className="min-w-0 flex-1 cursor-pointer" onClick={() => onView(qt.id)}>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold text-sm" style={{ color: C.navy700 }}>{qt.number}</span>
+                    <Badge tone={typeOf(qt) === "producto" ? "navy" : "gold"}>{t.short}</Badge>
+                    <Badge tone="gold">{fmtDate(qt.date)}</Badge>
+                    <Badge tone={st.tone}>{st.label}</Badge>
+                  </div>
+                </div>
+                <div className="font-semibold text-sm flex-shrink-0" style={{ color: C.text, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(grandTotalOf(qt))}</div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <IconBtn onClick={() => onView(qt.id)}><Eye size={13} /></IconBtn>
+                  <IconBtn onClick={() => onEdit(qt.id)}><Edit2 size={13} /></IconBtn>
+                  <StatusSelect value={statusOf(qt)} onChange={(status) => onChangeStatus(qt.id, status)} />
+                  <IconBtn onClick={() => onDuplicate(qt)}><Copy size={13} /></IconBtn>
+                  <IconBtn onClick={() => onDelete(qt)} danger><Trash2 size={13} /></IconBtn>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+function InfoLine({ icon: Icon, text }) {
+  return <div className="flex items-center gap-1.5 text-xs" style={{ color: C.textMuted }}><Icon size={12} /> <span className="truncate">{text}</span></div>;
+}
+
+// ---------- Suppliers (description + link entries) ----------
+function SuppliersView({ suppliers, onAdd, onEdit, onDelete }) {
+  const [q, setQ] = useState("");
+  const filtered = suppliers.filter((s) => (s.description + s.link).toLowerCase().includes(q.toLowerCase()));
+  return (
+    <div>
+      <ViewHeader title="Proveedores" subtitle="Enlaces de referencia a páginas de proveedores" action={<Btn variant="gold" onClick={onAdd}><Plus size={15} /> Nuevo proveedor</Btn>} />
+      <SearchBar value={q} onChange={setQ} placeholder="Buscar por descripción o link…" />
+      {filtered.length === 0 ? (
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12 }}>
+          <EmptyState icon={Globe} title={suppliers.length === 0 ? "Sin proveedores registrados" : "Sin resultados"}
+            hint={suppliers.length === 0 ? "Agrega enlaces a páginas de proveedores, con una breve descripción de cada uno." : "Prueba con otro término de búsqueda."}
+            action={suppliers.length === 0 && <Btn variant="primary" onClick={onAdd}><Plus size={14} /> Agregar proveedor</Btn>} />
+        </div>
+      ) : (
+        <div className="grid sm:grid-cols-2 gap-3">
+          {filtered.map((s) => (
+            <div key={s.id} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12 }} className="p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="text-sm min-w-0" style={{ color: C.text, whiteSpace: "pre-wrap" }}>{s.description || "(sin descripción)"}</div>
+                <div className="flex gap-1 flex-shrink-0">
+                  <IconBtn onClick={() => onEdit(s)}><Edit2 size={13} /></IconBtn>
+                  <IconBtn onClick={() => onDelete(s)} danger><Trash2 size={13} /></IconBtn>
+                </div>
+              </div>
+              {s.link && (
+                <a href={s.link} target="_blank" rel="noopener noreferrer"
+                  className="flex items-center gap-1.5 mt-3 pt-3 text-sm font-medium"
+                  style={{ borderTop: `1px solid ${C.border}`, color: C.navy700 }}>
+                  <ExternalLink size={13} /> <span className="truncate">{s.link}</span>
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- Projects (group product + labor quotes together) ----------
+function ProjectsView({ projects, quotes, clientById, onAdd, onEdit, onDelete, onOpen, onViewQuote }) {
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState("date-desc");
+  const filtered = projects.filter((p) => (p.name + p.description).toLowerCase().includes(q.toLowerCase()));
+
+  const accepted = sortQuotes(quotes.filter((qt) => statusOf(qt) === "aceptada"), sort);
+  const acceptedTotal = accepted.reduce((s, qt) => s + grandTotalOf(qt), 0);
+
+  return (
+    <div>
+      <ViewHeader title="Proyectos" subtitle="Agrupa cotizaciones de productos y de mano de obra de un mismo trabajo" action={<Btn variant="gold" onClick={onAdd}><Plus size={15} /> Nuevo proyecto</Btn>} />
+
+      {/* Accepted quotes land here automatically, from both quote types */}
+      <div className="flex items-center justify-between mb-3 px-4 py-3" style={{ background: C.navy700, borderRadius: 10 }}>
+        <span className="text-sm font-semibold" style={{ color: "#fff" }}>Presupuesto total aceptado</span>
+        <span className="font-bold" style={{ fontSize: 18, color: "#fff", fontVariantNumeric: "tabular-nums" }}>{fmtCLP(acceptedTotal)}</span>
+      </div>
+
+      {accepted.length > 0 && (
+        <div className="mb-8">
+          <div className="flex items-center justify-between gap-3 mb-2">
+            <Eyebrow>Cotizaciones aceptadas ({accepted.length})</Eyebrow>
+            <SortSelect value={sort} onChange={setSort} />
+          </div>
+          <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden" }}>
+            {accepted.map((qt, i) => {
+              const c = clientById(qt.clientId);
+              const t = QUOTE_TYPES[typeOf(qt)];
+              return (
+                <div key={qt.id} onClick={() => onViewQuote(qt.id)} className="flex items-center justify-between px-4 py-3 gap-3 cursor-pointer" style={{ borderTop: i === 0 ? "none" : `1px solid ${C.border}` }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = C.bg)} onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm" style={{ color: C.navy700 }}>{qt.number}</span>
+                      <Badge tone={typeOf(qt) === "producto" ? "navy" : "gold"}>{t.short}</Badge>
+                      <Badge tone="gold">{fmtDate(qt.date)}</Badge>
+                    </div>
+                    <div className="text-xs mt-0.5 truncate" style={{ color: C.textMuted }}>{c ? c.name : "Sin cliente"}</div>
+                  </div>
+                  <div className="font-semibold text-sm flex-shrink-0" style={{ color: C.success, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(grandTotalOf(qt))}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <Eyebrow>Tus proyectos</Eyebrow>
+      <SearchBar value={q} onChange={setQ} placeholder="Buscar por nombre o descripción…" />
+      {filtered.length === 0 ? (
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12 }}>
+          <EmptyState icon={Folder} title={projects.length === 0 ? "Sin proyectos registrados" : "Sin resultados"}
+            hint={projects.length === 0 ? "Crea un proyecto y ve añadiéndole cotizaciones de productos y de mano de obra." : "Prueba con otro término de búsqueda."}
+            action={projects.length === 0 && <Btn variant="primary" onClick={onAdd}><Plus size={14} /> Crear proyecto</Btn>} />
+        </div>
+      ) : (
+        <div className="grid sm:grid-cols-2 gap-3">
+          {filtered.map((p) => {
+            const linked = quotes.filter((q2) => q2.projectId === p.id);
+            const total = linked.reduce((s, q2) => s + grandTotalOf(q2), 0);
+            return (
+              <div key={p.id} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12 }} className="p-4">
+                <div className="flex items-start justify-between">
+                  <div className="min-w-0 cursor-pointer" onClick={() => onOpen(p.id)}>
+                    <div className="font-semibold text-sm truncate" style={{ color: C.text }}>{p.name || "(sin nombre)"}</div>
+                    {p.description && <div className="text-xs mt-0.5" style={{ color: C.textMuted, whiteSpace: "pre-wrap" }}>{p.description}</div>}
+                  </div>
+                  <div className="flex gap-1 flex-shrink-0">
+                    <IconBtn onClick={() => onEdit(p)}><Edit2 size={13} /></IconBtn>
+                    <IconBtn onClick={() => onDelete(p)} danger><Trash2 size={13} /></IconBtn>
+                  </div>
+                </div>
+                <div className="mt-3 pt-3 flex items-center justify-between cursor-pointer" style={{ borderTop: `1px solid ${C.border}` }} onClick={() => onOpen(p.id)}>
+                  <Badge tone="navy">{linked.length} cotización{linked.length === 1 ? "" : "es"}</Badge>
+                  {linked.length > 0 && <span className="text-sm font-semibold" style={{ color: C.navy700, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(total)}</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProjectDetail({ project, quotes, clientById, onBack, onEditProject, onNewQuote, onView, onEdit, onDelete, onDuplicate, onChangeStatus }) {
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState("date-desc");
+  const filtered = sortQuotes(quotes.filter((qt) => { const c = clientById(qt.clientId); return (qt.number + (c ? c.name : "")).toLowerCase().includes(q.toLowerCase()); }), sort);
+  const total = quotes.reduce((s, q2) => s + grandTotalOf(q2), 0);
+
+  return (
+    <div>
+      <button onClick={onBack} className="flex items-center gap-1.5 text-sm mb-4" style={{ color: C.textMuted }}><ChevronLeft size={15} /> Volver a proyectos</button>
+
+      <div className="flex items-start justify-between mb-5 flex-wrap gap-3">
+        <div>
+          <Eyebrow>Proyecto</Eyebrow>
+          <h1 className="text-2xl font-bold tracking-tight" style={{ color: C.text }}>{project.name}</h1>
+          {project.description && <div className="text-sm mt-1" style={{ color: C.textMuted, whiteSpace: "pre-wrap" }}>{project.description}</div>}
+        </div>
+        <div className="flex gap-2">
+          <Btn variant="ghost" onClick={onEditProject}><Edit2 size={14} /> Editar proyecto</Btn>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-5">
+        <Btn variant="gold" onClick={() => onNewQuote("producto")}><Plus size={15} /> Añadir cotización de productos</Btn>
+        <Btn variant="subtle" onClick={() => onNewQuote("mano_obra")}><Plus size={15} /> Añadir cotización de mano de obra</Btn>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <SearchBar value={q} onChange={setQ} placeholder="Buscar por número o cliente…" />
+        <SortSelect value={sort} onChange={setSort} />
+      </div>
+
+      {quotes.length > 0 && (
+        <div className="flex items-center justify-between mb-4 px-4 py-3" style={{ background: C.navy100, borderRadius: 10 }}>
+          <span className="text-sm font-semibold" style={{ color: C.navy700 }}>Total del proyecto</span>
+          <span className="font-bold" style={{ color: C.navy700, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(total)}</span>
+        </div>
+      )}
+
+      {filtered.length === 0 ? (
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12 }}>
+          <EmptyState icon={FileText} title={quotes.length === 0 ? "Sin cotizaciones en este proyecto" : "Sin resultados"}
+            hint={quotes.length === 0 ? "Añade cotizaciones de productos y de mano de obra a este proyecto con los botones de arriba." : "Prueba con otro término de búsqueda."} />
+        </div>
+      ) : (
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden" }}>
+          {filtered.map((qt, i) => {
+            const c = clientById(qt.clientId);
+            const t = QUOTE_TYPES[typeOf(qt)];
+            const st = QUOTE_STATUSES[statusOf(qt)];
+            return (
+              <div key={qt.id} className="flex items-center justify-between px-4 py-3 gap-3" style={{ borderTop: i === 0 ? "none" : `1px solid ${C.border}` }}>
+                <div className="min-w-0 flex-1 cursor-pointer" onClick={() => onView(qt.id)}>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold text-sm" style={{ color: C.navy700 }}>{qt.number}</span>
+                    <Badge tone={typeOf(qt) === "producto" ? "navy" : "gold"}>{t.short}</Badge>
+                    <Badge tone="gold">{fmtDate(qt.date)}</Badge>
+                    <Badge tone={st.tone}>{st.label}</Badge>
+                  </div>
+                  <div className="text-xs mt-0.5 truncate" style={{ color: C.textMuted }}>{c ? c.name : "Sin cliente"}</div>
+                </div>
+                <div className="font-semibold text-sm flex-shrink-0" style={{ color: C.text, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(grandTotalOf(qt))}</div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <IconBtn onClick={() => onView(qt.id)}><Eye size={13} /></IconBtn>
+                  <IconBtn onClick={() => onEdit(qt.id)}><Edit2 size={13} /></IconBtn>
+                  <StatusSelect value={statusOf(qt)} onChange={(status) => onChangeStatus(qt.id, status)} />
+                  <IconBtn onClick={() => onDuplicate(qt)}><Copy size={13} /></IconBtn>
+                  <IconBtn onClick={() => onDelete(qt)} danger><Trash2 size={13} /></IconBtn>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SortSelect({ value, onChange, options = SORT_OPTIONS }) {
+  return (
+    <div className="relative">
+      <ArrowUpDown size={14} style={{ position: "absolute", left: 10, top: 10, color: C.textMuted }} />
+      <select value={value} onChange={(e) => onChange(e.target.value)} style={inputStyle({ appearance: "auto", paddingLeft: 30, width: "auto" })}>
+        {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function MonthYearFilter({ month, year, onMonth, onYear }) {
+  return (
+    <div className="flex gap-2">
+      <select value={month} onChange={(e) => onMonth(e.target.value)} style={inputStyle({ appearance: "auto", width: "auto" })}>
+        <option value="all">Todos los meses</option>
+        {MONTHS_ES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+      </select>
+      <select value={year} onChange={(e) => onYear(e.target.value)} style={inputStyle({ appearance: "auto", width: "auto" })}>
+        <option value="all">Todos los años</option>
+        {YEAR_RANGE.map((y) => <option key={y} value={y}>{y}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function StatusSelect({ value, onChange }) {
+  const s = QUOTE_STATUSES[value] || QUOTE_STATUSES.en_espera;
+  const toneColors = { gold: C.goldDark, success: C.success, danger: C.danger };
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      style={inputStyle({ appearance: "auto", width: "auto", padding: "5px 8px", fontSize: 12.5, fontWeight: 700, color: toneColors[s.tone], borderColor: C.border })}
+    >
+      {Object.entries(QUOTE_STATUSES).map(([key, v]) => <option key={key} value={key}>{v.label}</option>)}
+    </select>
+  );
+}
+
+// ---------- Quotes list (shared by both types) ----------
+function QuotesView({ quoteType, quotes, clientById, onNew, onView, onEdit, onDelete, onDuplicate, onChangeStatus }) {
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState("date-desc");
+  const [month, setMonth] = useState("all");
+  const [year, setYear] = useState("all");
+  const t = QUOTE_TYPES[quoteType];
+  const filtered = sortQuotes(filterByMonthYear(quotes.filter((qt) => { const c = clientById(qt.clientId); return (qt.number + (c ? c.name : "")).toLowerCase().includes(q.toLowerCase()); }), month, year), sort);
+  return (
+    <div>
+      <ViewHeader title={t.label} subtitle={quoteType === "producto" ? "Cotizaciones basadas en productos" : "Cotizaciones de trabajos y servicios de mano de obra"}
+        action={<Btn variant="gold" onClick={onNew}><Plus size={15} /> Nueva cotización</Btn>} />
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-1">
+        <SearchBar value={q} onChange={setQ} placeholder="Buscar por número o cliente…" />
+        {quotes.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <MonthYearFilter month={month} year={year} onMonth={setMonth} onYear={setYear} />
+            <SortSelect value={sort} onChange={setSort} />
+          </div>
+        )}
+      </div>
+      {filtered.length === 0 ? (
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12 }}>
+          <EmptyState icon={t.icon} title={quotes.length === 0 ? "Sin cotizaciones aún" : "Sin resultados"}
+            hint={quotes.length === 0 ? "Genera tu primera cotización eligiendo un cliente y agregando ítems." : "Prueba con otro término de búsqueda."}
+            action={quotes.length === 0 && <Btn variant="primary" onClick={onNew}><Plus size={14} /> Crear cotización</Btn>} />
+        </div>
+      ) : (
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden" }}>
+          {filtered.map((qt, i) => {
+            const c = clientById(qt.clientId);
+            const st = QUOTE_STATUSES[statusOf(qt)];
+            return (
+              <div key={qt.id} className="flex items-center justify-between px-4 py-3 gap-3" style={{ borderTop: i === 0 ? "none" : `1px solid ${C.border}` }}>
+                <div className="min-w-0 flex-1 cursor-pointer" onClick={() => onView(qt.id)}>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold text-sm" style={{ color: C.navy700 }}>{qt.number}</span>
+                    <Badge tone="gold">{fmtDate(qt.date)}</Badge>
+                    <Badge tone={st.tone}>{st.label}</Badge>
+                  </div>
+                  <div className="text-xs mt-0.5 truncate" style={{ color: C.textMuted }}>{c ? c.name : "Sin cliente"}</div>
+                </div>
+                <div className="font-semibold text-sm flex-shrink-0" style={{ color: C.text, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(grandTotalOf(qt))}</div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <IconBtn onClick={() => onView(qt.id)}><Eye size={13} /></IconBtn>
+                  <IconBtn onClick={() => onEdit(qt.id)}><Edit2 size={13} /></IconBtn>
+                  <StatusSelect value={statusOf(qt)} onChange={(status) => onChangeStatus(qt.id, status)} />
+                  <IconBtn onClick={() => onDuplicate(qt)}><Copy size={13} /></IconBtn>
+                  <IconBtn onClick={() => onDelete(qt)} danger><Trash2 size={13} /></IconBtn>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- Shared document header/footer pieces ----------
+function DocHeader({ company, date, typeLabel }) {
+  return (
+    <>
+      <div className="px-5 md:px-8 pt-6 pb-5 flex items-start justify-between flex-wrap gap-4">
+        <div className="flex items-center gap-3">
+          {company.logo ? (
+            <div className="flex items-center justify-center flex-shrink-0" style={{ width: 54, height: 54 }}>
+              <img src={company.logo} alt="" style={{ maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto", objectFit: "contain" }} />
+            </div>
+          ) : (
+            <div className="flex items-center justify-center flex-shrink-0" style={{ width: 54, height: 54, borderRadius: 999, background: C.navy700 }}>
+              <span style={{ color: "#fff", fontWeight: 800, fontSize: 15 }}>{initials(company.name)}</span>
+            </div>
+          )}
+          <div>
+            <div className="font-bold" style={{ fontSize: 19, color: C.text }}>{company.name}</div>
+            {company.contact && <div className="text-sm mt-0.5" style={{ color: C.textMuted }}>{company.contact}</div>}
+            {company.phone && <div className="text-xs mt-1 flex items-center gap-1.5" style={{ color: C.textMuted }}><Phone size={11} />{company.phone}</div>}
+            {company.email && <div className="text-xs mt-0.5 flex items-center gap-1.5" style={{ color: C.textMuted }}><Mail size={11} />{company.email}</div>}
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="font-bold tracking-tight" style={{ fontSize: 24, color: C.text }}>COTIZACIÓN</div>
+          {typeLabel && <div className="mt-1.5"><Badge tone={typeLabel === "Producto" ? "navy" : "gold"}>{typeLabel}</Badge></div>}
+          <div className="text-sm mt-2 font-semibold" style={{ color: C.text }}>Fecha: {fmtDate(date)}</div>
+        </div>
+      </div>
+      <div style={{ height: 3, background: C.navy700 }} />
+    </>
+  );
+}
+
+function DocFooter({ company, timestampLabel }) {
+  return (
+    <div className="text-center px-6 py-5" style={{ borderTop: `1px solid ${C.border}` }}>
+      <div className="text-xs font-bold uppercase" style={{ color: C.text, letterSpacing: "0.04em" }}>Cotización generada por {company.name}</div>
+      <div className="text-xs mt-0.5" style={{ color: "#98A2AE" }}>{timestampLabel}</div>
+    </div>
+  );
+}
+
+function PartyBoxes({ company, clientEditable, clients, clientId, onClientChange, client, subject, subjectEditable, onSubjectChange }) {
+  return (
+    <div className="grid sm:grid-cols-2 gap-4 px-5 md:px-8 py-5" style={{ background: C.bg }}>
+      <div>
+        <Eyebrow>Proveedor</Eyebrow>
+        <div className="font-semibold text-sm" style={{ color: C.text }}>{company.name}</div>
+        {company.phone && <div className="text-xs mt-1" style={{ color: C.textMuted }}>{company.phone}</div>}
+        {company.email && <div className="text-xs" style={{ color: C.textMuted }}>{company.email}</div>}
+      </div>
+      <div>
+        <Eyebrow>Cliente</Eyebrow>
+        {clientEditable ? (
+          clients.length === 0 ? (
+            <div className="text-sm" style={{ color: C.textMuted }}>Sin clientes registrados</div>
+          ) : (
+            <select value={clientId} onChange={(e) => onClientChange(e.target.value)} style={inputStyle({ appearance: "auto", fontWeight: 700, fontSize: 14, marginBottom: 6 })}>
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )
+        ) : (
+          <div className="font-semibold text-sm uppercase" style={{ color: C.text }}>{client ? client.name : "—"}</div>
+        )}
+        {client?.rut && <div className="text-xs mt-1" style={{ color: C.textMuted }}>RUT {client.rut}</div>}
+        {subjectEditable ? (
+          <input value={subject} onChange={(e) => onSubjectChange(e.target.value)} placeholder="Asunto de la cotización (opcional)"
+            style={inputStyle({ marginTop: 8, fontSize: 12.5 })} />
+        ) : subject ? (
+          <div className="text-xs mt-1.5 uppercase" style={{ color: C.textMuted, letterSpacing: "0.02em" }}>{subject}</div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function TotalsBlock({ items, includeIVA, editableIVA, onToggleIVA, showIVA = true }) {
+  const sub = subtotalOf(items);
+  const iva = sub * 0.19;
+  const total = showIVA && includeIVA ? sub + iva : sub;
+  return (
+    <div className="flex justify-end px-5 md:px-8 py-5">
+      <div style={{ width: 260 }}>
+        <div className="flex justify-between items-center py-1.5 text-sm">
+          <span style={{ color: C.textMuted }}>Subtotal (neto)</span>
+          <span style={{ color: C.text, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(sub)}</span>
+        </div>
+        {showIVA && (
+          <div className="flex justify-between items-center py-1.5 text-sm" style={{ borderBottom: `1px solid ${C.border}` }}>
+            <span className="flex items-center gap-1.5" style={{ color: C.textMuted }}>
+              {editableIVA && (
+                <input type="checkbox" checked={includeIVA} onChange={(e) => onToggleIVA(e.target.checked)} style={{ accentColor: C.navy700 }} />
+              )}
+              IVA 19%
+            </span>
+            <span style={{ color: C.text, fontVariantNumeric: "tabular-nums" }}>{includeIVA ? fmtCLP(iva) : "—"}</span>
+          </div>
+        )}
+        <div className="flex justify-between items-center mt-2 px-3.5 py-3" style={{ background: C.navy700, borderRadius: 9 }}>
+          <span className="font-bold uppercase text-sm" style={{ color: "#fff" }}>Total</span>
+          <span className="font-bold" style={{ fontSize: 19, color: "#fff", fontVariantNumeric: "tabular-nums" }}>{fmtCLP(total)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Item rows (columns adapt per quote type) ----------
+function itemGridCols({ showImage, showQty, showM2ML }) {
+  const cols = ["34px"];
+  if (showImage) cols.push("68px");
+  cols.push("1fr");
+  if (showQty) cols.push("70px");
+  cols.push("95px");
+  if (showM2ML) { cols.push("58px", "58px"); }
+  cols.push("95px");
+  return cols.join(" ");
+}
+
+function ItemRow({ item, index, count, flags, onUpdate, onRemove, onMove }) {
+  const fileRef = useRef(null);
+  const { showImage, showQty, showM2ML } = flags;
+
+  const handleFile = (file) => {
+    if (!file || !file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => onUpdate({ image: reader.result });
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <div style={{ borderTop: `1px solid ${C.border}` }}>
+      <div className="grid gap-3 px-5 md:px-8 py-4 items-start" style={{ gridTemplateColumns: itemGridCols(flags) }}>
+        <div className="flex flex-col items-center gap-1 pt-1">
+          <span className="text-sm font-semibold" style={{ color: C.textMuted }}>{index + 1}</span>
+          <div className="flex flex-col">
+            <button onClick={() => onMove(-1)} disabled={index === 0} style={{ color: index === 0 ? "#C7CDD5" : C.navy700, lineHeight: 0.6 }}><ChevronUp size={13} /></button>
+            <button onClick={() => onMove(1)} disabled={index === count - 1} style={{ color: index === count - 1 ? "#C7CDD5" : C.navy700, lineHeight: 0.6 }}><ChevronDown size={13} /></button>
+          </div>
+          <button onClick={onRemove} style={{ color: C.danger, marginTop: 2 }}><X size={13} /></button>
+        </div>
+
+        {showImage && (
+          <div
+            onClick={() => fileRef.current && fileRef.current.click()}
+            onPaste={(e) => { const it = [...e.clipboardData.items].find((x) => x.type.startsWith("image/")); if (it) handleFile(it.getAsFile()); }}
+            tabIndex={0}
+            className="flex flex-col items-center justify-center cursor-pointer overflow-hidden"
+            style={{ width: 64, height: 64, borderRadius: 9, border: `1.5px dashed ${C.border}`, background: C.bg, outline: "none" }}
+            title="Clic para subir o pega una imagen (Ctrl+V)"
+          >
+            {item.image ? (
+              <img src={item.image} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            ) : (
+              <>
+                <Camera size={16} color="#9AA3AF" />
+                <span style={{ fontSize: 9, color: "#9AA3AF", marginTop: 2 }}>Ctrl+V</span>
+              </>
+            )}
+            <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => handleFile(e.target.files[0])} />
+          </div>
+        )}
+
+        <textarea
+          value={item.description}
+          onChange={(e) => onUpdate({ description: e.target.value })}
+          placeholder="Descripción del ítem…"
+          rows={2}
+          style={inputStyle({ resize: "vertical", fontSize: 14 })}
+        />
+
+        {showQty && (
+          <input type="number" min="0" value={item.qty} onChange={(e) => onUpdate({ qty: e.target.value })} style={inputStyle({ textAlign: "center", padding: "9px 6px", fontSize: 13 })} />
+        )}
+
+        <div className="relative">
+          <span style={{ position: "absolute", left: 10, top: 9, color: C.textMuted, fontSize: 13.5 }}>$</span>
+          <input type="number" min="0" value={item.unitPrice} onChange={(e) => onUpdate({ unitPrice: e.target.value })} style={inputStyle({ paddingLeft: 20, textAlign: "right", fontSize: 13 })} />
+        </div>
+
+        {showM2ML && (
+          <>
+            <input type="number" min="0" value={item.m2} onChange={(e) => onUpdate({ m2: e.target.value })} placeholder="M²"
+              style={inputStyle({ textAlign: "center", padding: "9px 4px", fontSize: 13 })} />
+            <input type="number" min="0" value={item.ml} onChange={(e) => onUpdate({ ml: e.target.value })} placeholder="ML"
+              style={inputStyle({ textAlign: "center", padding: "9px 4px", fontSize: 13 })} />
+          </>
+        )}
+
+        <div className="text-right font-semibold text-sm pt-2" style={{ color: C.text, fontVariantNumeric: "tabular-nums" }}>
+          {fmtCLP(lineTotal(item))}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 px-5 md:px-8 pb-4" style={{ marginLeft: 34 + 12 }}>
+        <span className="text-[10px] font-semibold uppercase flex-shrink-0" style={{ color: "#AFB6C0", letterSpacing: "0.05em" }}>Edición · no sale en PDF</span>
+        <div className="relative flex-1" style={{ minWidth: 140 }}>
+          <Link2 size={12} style={{ position: "absolute", left: 9, top: 10, color: "#AFB6C0" }} />
+          <input value={item.purchaseLink} onChange={(e) => onUpdate({ purchaseLink: e.target.value })} placeholder="link de compra"
+            style={inputStyle({ paddingLeft: 26, fontSize: 12.5, padding: "6px 10px 6px 26px", background: C.bg })} />
+        </div>
+        <div style={{ width: 110 }}>
+          <input type="number" value={item.cost} onChange={(e) => onUpdate({ cost: e.target.value })} placeholder="costo unit."
+            style={inputStyle({ fontSize: 12.5, padding: "6px 10px", background: C.bg })} />
+        </div>
+        <Btn variant="subtle" small onClick={() => onUpdate({ unitPrice: Number(item.cost) || 0 })}><Lock size={11} /> fijar precio</Btn>
+      </div>
+    </div>
+  );
+}
+
+function ReadonlyItemRow({ item, index, flags }) {
+  const { showImage, showQty, showM2ML } = flags;
+  return (
+    <div className="grid gap-3 px-5 md:px-8 py-3.5 items-center" style={{ gridTemplateColumns: itemGridCols(flags), borderTop: `1px solid ${C.border}` }}>
+      <div className="text-sm font-semibold text-center" style={{ color: C.textMuted }}>{index + 1}</div>
+      {showImage && (
+        <div className="flex items-center justify-center overflow-hidden" style={{ width: 44, height: 44, borderRadius: 8, background: C.navy100 }}>
+          {item.image ? <img src={item.image} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Package size={16} color={C.navy700} />}
+        </div>
+      )}
+      <div className="text-sm" style={{ color: C.text, whiteSpace: "pre-wrap" }}>{item.description}</div>
+      {showQty && <div className="text-sm text-center" style={{ color: C.textMuted }}>{item.qty}</div>}
+      <div className="text-sm text-right" style={{ color: C.textMuted, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(item.unitPrice)}</div>
+      {showM2ML && (
+        <>
+          <div className="text-sm text-center" style={{ color: C.textMuted }}>{item.m2 || "—"}</div>
+          <div className="text-sm text-center" style={{ color: C.textMuted }}>{item.ml || "—"}</div>
+        </>
+      )}
+      <div className="text-sm text-right font-semibold" style={{ color: C.text, fontVariantNumeric: "tabular-nums" }}>{fmtCLP(lineTotal(item))}</div>
+    </div>
+  );
+}
+
+function ItemsHeaderRow({ flags }) {
+  const { showImage, showQty, showM2ML } = flags;
+  return (
+    <div className="grid gap-3 px-5 md:px-8 py-2.5 text-xs font-semibold uppercase" style={{ background: C.navy700, gridTemplateColumns: itemGridCols(flags), color: "#fff", letterSpacing: "0.04em" }}>
+      <div>N°</div>
+      {showImage && <div>Imagen</div>}
+      <div>Descripción</div>
+      {showQty && <div className="text-center">Cantidad</div>}
+      <div className="text-right">Precio</div>
+      {showM2ML && (<><div className="text-center">M²</div><div className="text-center">ML</div></>)}
+      <div className="text-right">Total</div>
+    </div>
+  );
+}
+
+// Hides everything else on the page while printing, so only the quote document
+// (the element with this id) ends up in the PDF/printed page.
+function PrintScopeStyle() {
+  return (
+    <style>{`
+      @media print {
+        body * { visibility: hidden; }
+        #print-quote-doc, #print-quote-doc * { visibility: visible; }
+        #print-quote-doc { position: absolute; left: 0; top: 0; width: 100%; }
+      }
+    `}</style>
+  );
+}
+
+// Read-only rendering of the full quote document — used both on-screen (QuoteDetail)
+// and off-screen for print/PDF export, so the export always matches what's shown.
+const QuoteDocument = forwardRef(function QuoteDocument(
+  { company, client, date, typeLabel, subject, items, flags, includeIVA, footerLabel, id },
+  ref
+) {
+  return (
+    <div ref={ref} id={id} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, overflow: "hidden" }}>
+      <DocHeader company={company} date={date} typeLabel={typeLabel} />
+      <PartyBoxes company={company} clientEditable={false} client={client} subject={subject} subjectEditable={false} />
+      <div style={{ minWidth: flags.showM2ML ? 680 : 700 }}>
+        <ItemsHeaderRow flags={flags} />
+        {items.map((it, i) => <ReadonlyItemRow key={it.id || i} item={it} index={i} flags={flags} />)}
+      </div>
+      <TotalsBlock items={items} includeIVA={includeIVA} editableIVA={false} showIVA={flags.showIVA} />
+      <DocFooter company={company} timestampLabel={footerLabel} />
+    </div>
+  );
+});
+
+// ---------- Quote editor (create/edit) — shared by both quote types ----------
+function QuoteEditor({ company, clients, existingNumbers, initialQuote, quoteType, projectId, onSave, onCancel, onCreateClient }) {
+  const isEdit = !!initialQuote;
+  const type = initialQuote?.type || quoteType || "producto";
+  const t = QUOTE_TYPES[type];
+  const flags = TYPE_FLAGS[type];
+  const [clientId, setClientId] = useState(initialQuote?.clientId || clients[0]?.id || "");
+  const [subject, setSubject] = useState(initialQuote?.subject || "");
+  const [date, setDate] = useState(initialQuote?.date || todayISO());
+  const [includeIVA, setIncludeIVA] = useState(initialQuote?.includeIVA ?? true);
+  const [items, setItems] = useState(initialQuote?.items?.length ? initialQuote.items : [emptyItem()]);
+  const [previewNumber] = useState(initialQuote?.number || genQuoteNumber(existingNumbers));
+
+  useEffect(() => { if (!clientId && clients[0]) setClientId(clients[0].id); }, [clients]);
+
+  const updateItem = (id, patch) => setItems(items.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  const removeItem = (id) => setItems(items.length > 1 ? items.filter((it) => it.id !== id) : items);
+  const addItem = () => setItems([...items, emptyItem()]);
+  const moveItem = (id, dir) => {
+    const idx = items.findIndex((it) => it.id === id);
+    const swap = idx + dir;
+    if (swap < 0 || swap >= items.length) return;
+    const next = [...items];
+    [next[idx], next[swap]] = [next[swap], next[idx]];
+    setItems(next);
+  };
+
+  const client = clients.find((c) => c.id === clientId);
+  const cleanItems = () => items
+    .map((it) => ({ ...it, qty: Number(it.qty) || 0, unitPrice: Number(it.unitPrice) || 0 }))
+    .filter((it) => it.description.trim() || it.qty > 0 || Number(it.m2) > 0 || Number(it.ml) > 0);
+  const canSave = clientId && cleanItems().length > 0;
+
+  const buildPayload = () => ({ clientId, subject, date, includeIVA: flags.showIVA ? includeIVA : false, items: cleanItems(), number: previewNumber, type, projectId: initialQuote?.projectId ?? projectId ?? null, status: initialQuote?.status || "en_espera" });
+  const nowLabel = new Date().toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric" }) + " · " + new Date().toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" });
+
+  const handleSaveAndDownload = () => {
+    if (!canSave) return;
+    printQuoteDocument();
+    onSave(buildPayload());
+  };
+
+  return (
+    <div>
+      <PrintScopeStyle />
+      <div className="flex items-center justify-between mb-4 flex-wrap gap-3 print:hidden">
+        <button onClick={onCancel} className="flex items-center gap-1.5 text-sm" style={{ color: C.textMuted }}><ChevronLeft size={15} /> Volver a {t.label.toLowerCase()}</button>
+        <div className="flex gap-2">
+          <Btn variant="ghost" onClick={onCancel}>Cancelar</Btn>
+          <Btn variant="primary" disabled={!canSave} onClick={() => canSave && onSave(buildPayload())}>
+            <Save size={14} /> Guardar cotización
+          </Btn>
+          <Btn variant="gold" disabled={!canSave} onClick={handleSaveAndDownload}>
+            <Download size={14} /> Guardar y descargar PDF
+          </Btn>
+        </div>
+      </div>
+
+      {/* Off-screen copy of the final document, kept in sync live — only used when printing/exporting */}
+      <div style={{ position: "absolute", left: -99999, top: 0, width: 760 }} aria-hidden="true">
+        <QuoteDocument id="print-quote-doc" company={company} client={client} date={date} typeLabel={t.short} subject={subject}
+          items={cleanItems()} flags={flags} includeIVA={includeIVA} footerLabel={nowLabel} />
+      </div>
+
+      <Eyebrow>{t.label}</Eyebrow>
+
+      <div className="print:hidden" style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, overflow: "hidden" }}>
+        <DocHeader company={company} date={date} typeLabel={t.short} />
+
+        <div className="px-5 md:px-8 py-3 flex flex-wrap gap-3" style={{ background: C.bg, borderBottom: `1px solid ${C.border}` }}>
+          <Field label="Fecha"><TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ width: 150 }} /></Field>
+        </div>
+
+        {clients.length === 0 ? (
+          <div className="px-5 md:px-8 py-5" style={{ background: C.bg }}>
+            <Btn variant="ghost" onClick={onCreateClient}><Plus size={14} /> Registrar un cliente primero</Btn>
+          </div>
+        ) : (
+          <PartyBoxes company={company} clientEditable clients={clients} clientId={clientId} onClientChange={setClientId} client={client}
+            subject={subject} subjectEditable onSubjectChange={setSubject} />
+        )}
+
+        <div className="overflow-x-auto">
+          <div style={{ minWidth: flags.showM2ML ? 680 : 700 }}>
+            <ItemsHeaderRow flags={flags} />
+            {items.map((it, i) => (
+              <ItemRow key={it.id} item={it} index={i} count={items.length} flags={flags}
+                onUpdate={(patch) => updateItem(it.id, patch)}
+                onRemove={() => removeItem(it.id)}
+                onMove={(dir) => moveItem(it.id, dir)} />
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 px-5 md:px-8 py-4" style={{ borderTop: `1px solid ${C.border}` }}>
+          <Btn variant="dashed" onClick={addItem}><Plus size={14} /> Agregar ítem</Btn>
+        </div>
+
+        <TotalsBlock items={items} includeIVA={includeIVA} editableIVA onToggleIVA={setIncludeIVA} showIVA={flags.showIVA} />
+
+        <DocFooter company={company} timestampLabel={isEdit ? "última edición ahora" : "se generará al guardar"} />
+      </div>
+    </div>
+  );
+}
+
+// ---------- Quote detail (read-only) ----------
+function QuoteDetail({ quote, company, client, clients, onBack, onEdit, onChangeClient }) {
+  if (!quote) return null;
+  const type = typeOf(quote);
+  const t = QUOTE_TYPES[type];
+  const flags = TYPE_FLAGS[type];
+  const created = quote.createdAt ? new Date(quote.createdAt) : new Date();
+  const timestampLabel = created.toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric" }) + " · " + created.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" });
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  return (
+    <div>
+      <PrintScopeStyle />
+      <div className="flex items-center justify-between mb-4 print:hidden flex-wrap gap-2">
+        <button onClick={onBack} className="flex items-center gap-1.5 text-sm" style={{ color: C.textMuted }}><ChevronLeft size={15} /> Volver a {t.label.toLowerCase()}</button>
+        <div className="flex gap-2">
+          <Btn variant="ghost" onClick={onEdit}><Edit2 size={14} /> Editar</Btn>
+          <Btn variant="ghost" onClick={() => setPickerOpen(true)}><Users size={14} /> Escoger cliente</Btn>
+          <Btn variant="gold" onClick={printQuoteDocument}><Download size={14} /> Descargar PDF</Btn>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <QuoteDocument id="print-quote-doc" company={company} client={client} date={quote.date} typeLabel={t.short} subject={quote.subject}
+          items={quote.items} flags={flags} includeIVA={quote.includeIVA} footerLabel={timestampLabel} />
+      </div>
+
+      {pickerOpen && (
+        <ClientPickerModal clients={clients} currentClientId={quote.clientId}
+          onClose={() => setPickerOpen(false)}
+          onPick={(clientId) => { onChangeClient(clientId); setPickerOpen(false); }} />
+      )}
+    </div>
+  );
+}
+
+function ClientPickerModal({ clients, currentClientId, onClose, onPick }) {
+  const [sel, setSel] = useState(currentClientId || clients[0]?.id || "");
+  return (
+    <Modal title="Escoger cliente" onClose={onClose} width={420}>
+      {clients.length === 0 ? (
+        <div className="text-sm" style={{ color: C.textMuted }}>Aún no tienes clientes registrados. Agrega uno primero en la sección Clientes.</div>
+      ) : (
+        <Field label="Cliente registrado">
+          <select value={sel} onChange={(e) => setSel(e.target.value)} style={inputStyle({ appearance: "auto" })}>
+            {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Field>
+      )}
+      <div className="flex justify-end gap-2 mt-5">
+        <Btn variant="ghost" onClick={onClose}>Cancelar</Btn>
+        <Btn variant="primary" disabled={!sel} onClick={() => onPick(sel)}><Save size={14} /> Guardar</Btn>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------- Modals ----------
+function ClientModal({ data, onClose, onSave }) {
+  const [f, setF] = useState(data);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  return (
+    <Modal title={data.name ? "Editar cliente" : "Nuevo cliente"} onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <Field label="Nombre / Razón social"><TextInput value={f.name} onChange={set("name")} placeholder="I Municipalidad de San Javier" /></Field>
+        <Field label="RUT"><TextInput value={f.rut} onChange={set("rut")} placeholder="12.345.678-9" /></Field>
+        <Field label="Contacto"><TextInput value={f.contact} onChange={set("contact")} placeholder="Nombre de la persona de contacto" /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Teléfono"><TextInput value={f.phone} onChange={set("phone")} /></Field>
+          <Field label="Email"><TextInput value={f.email} onChange={set("email")} /></Field>
+        </div>
+        <Field label="Dirección"><TextInput value={f.address} onChange={set("address")} /></Field>
+      </div>
+      <div className="flex justify-end gap-2 mt-5">
+        <Btn variant="ghost" onClick={onClose}>Cancelar</Btn>
+        <Btn variant="primary" disabled={!f.name} onClick={() => onSave(f)}><Save size={14} /> Guardar</Btn>
+      </div>
+    </Modal>
+  );
+}
+function SupplierModal({ data, onClose, onSave }) {
+  const [f, setF] = useState(data);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  return (
+    <Modal title={data.link || data.description ? "Editar proveedor" : "Nuevo proveedor"} onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <Field label="Descripción">
+          <textarea value={f.description} onChange={set("description")} rows={3} placeholder="¿Qué vende este proveedor? Notas, condiciones, contacto…"
+            style={inputStyle({ resize: "vertical" })} />
+        </Field>
+        <Field label="Link de la página">
+          <TextInput value={f.link} onChange={set("link")} placeholder="https://…" />
+        </Field>
+      </div>
+      <div className="flex justify-end gap-2 mt-5">
+        <Btn variant="ghost" onClick={onClose}>Cancelar</Btn>
+        <Btn variant="primary" disabled={!f.link && !f.description} onClick={() => onSave(f)}><Save size={14} /> Guardar</Btn>
+      </div>
+    </Modal>
+  );
+}
+function ProjectModal({ data, onClose, onSave }) {
+  const [f, setF] = useState(data);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  return (
+    <Modal title={data.name ? "Editar proyecto" : "Nuevo proyecto"} onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <Field label="Nombre del proyecto"><TextInput value={f.name} onChange={set("name")} placeholder="Remodelación oficina central" /></Field>
+        <Field label="Descripción (opcional)">
+          <textarea value={f.description} onChange={set("description")} rows={3} placeholder="Notas sobre el proyecto…" style={inputStyle({ resize: "vertical" })} />
+        </Field>
+      </div>
+      <div className="flex justify-end gap-2 mt-5">
+        <Btn variant="ghost" onClick={onClose}>Cancelar</Btn>
+        <Btn variant="primary" disabled={!f.name} onClick={() => onSave(f)}><Save size={14} /> Guardar</Btn>
+      </div>
+    </Modal>
+  );
+}
+function CompanyModal({ data, onClose, onSave }) {
+  const [f, setF] = useState(data);
+  const fileRef = useRef(null);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
+  const handleLogoFile = (file) => {
+    if (!file || !file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => setF({ ...f, logo: reader.result });
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <Modal title="Datos de la empresa" onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <Field label="Logo">
+          <div className="flex items-center gap-3">
+            <div
+              onClick={() => fileRef.current && fileRef.current.click()}
+              className="flex flex-col items-center justify-center cursor-pointer overflow-hidden flex-shrink-0"
+              style={{ width: 56, height: 56, borderRadius: 12, border: `1.5px dashed ${C.border}`, background: C.bg }}
+              title="Clic para subir el logo"
+            >
+              {f.logo ? <img src={f.logo} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Camera size={18} color="#9AA3AF" />}
+              <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => handleLogoFile(e.target.files[0])} />
+            </div>
+            <div className="flex gap-2">
+              <Btn variant="ghost" small onClick={() => fileRef.current && fileRef.current.click()}>{f.logo ? "Cambiar" : "Subir imagen"}</Btn>
+              {f.logo && <Btn variant="danger" small onClick={() => setF({ ...f, logo: "" })}>Quitar</Btn>}
+            </div>
+          </div>
+        </Field>
+        <Field label="Nombre de la empresa"><TextInput value={f.name} onChange={set("name")} /></Field>
+        <Field label="Contacto"><TextInput value={f.contact} onChange={set("contact")} placeholder="Nombre del representante" /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Teléfono"><TextInput value={f.phone} onChange={set("phone")} /></Field>
+          <Field label="Email"><TextInput value={f.email} onChange={set("email")} /></Field>
+        </div>
+      </div>
+      <div className="flex justify-end gap-2 mt-5">
+        <Btn variant="ghost" onClick={onClose}>Cancelar</Btn>
+        <Btn variant="primary" onClick={() => onSave(f)}><Save size={14} /> Guardar</Btn>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------- shared bits ----------
+function ViewHeader({ title, subtitle, action }) {
+  return (
+    <div className="flex items-start justify-between mb-5 flex-wrap gap-3">
+      <div><h1 className="text-2xl font-bold tracking-tight" style={{ color: C.text }}>{title}</h1><div className="text-sm mt-0.5" style={{ color: C.textMuted }}>{subtitle}</div></div>
+      {action}
+    </div>
+  );
+}
+function SearchBar({ value, onChange, placeholder }) {
+  return (
+    <div className="relative mb-4" style={{ maxWidth: 340 }}>
+      <Search size={15} style={{ position: "absolute", left: 11, top: 11, color: C.textMuted }} />
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} style={inputStyle({ paddingLeft: 32 })} />
+    </div>
+  );
+}
+
+const rootEl = document.getElementById("root");
+rootEl.innerHTML = "";
+ReactDOM.createRoot(rootEl).render(<App />);
+} catch (err) {
+  showBootError("La aplicación encontró un error al iniciar", err);
+  console.error(err);
+}
+</script>
+</body>
+</html>
